@@ -5,7 +5,6 @@ const resultPre = document.getElementById('result');
 const hiddenCanvas = document.getElementById('hiddenCanvas');
 const modeSel = document.getElementById('mode');
 const resolution = document.getElementById('resolution');
-const ditherCheckbox = document.getElementById('dither');
 const downloadPngBtn = document.getElementById('downloadPng');
 const copyImageBtn = document.getElementById('copyImage');
 
@@ -22,7 +21,6 @@ fileInput.addEventListener('change', async (e)=>{
 });
 reupload.addEventListener('click', ()=>fileInput.click());
 resolution.addEventListener('input', ()=>debounce(autoConvert,200)());
-ditherCheckbox.addEventListener('change', ()=>autoConvert());
 modeSel.addEventListener('change', ()=>autoConvert());
 
 
@@ -61,66 +59,36 @@ function autoConvert(){
   if(!currentImage) return flash('No image loaded');
   const cols = parseInt(resolution.value,10) || 100;
   const mode = modeSel.value;
-  const dither = !!ditherCheckbox.checked;
-  const out = convertImageToAscii(currentImage, cols, mode, dither);
+  const out = convertImageToAscii(currentImage, cols, mode);
   lastAscii = out;
   resultPre.innerHTML = out.html || escapeHtml(out.text);
   ensurePreviewFits(out);
 }
 
-function convertImageToAscii(img, cols, mode='bw', dither=false){
+function convertImageToAscii(img, cols, mode='bw'){
   const aspectComp = 1; // preserve image aspect ratio by default
   const rows = Math.max(1, Math.round(cols * img.height / img.width * aspectComp));
   hiddenCanvas.width = cols; hiddenCanvas.height = rows;
   const ctx = hiddenCanvas.getContext('2d');
   ctx.drawImage(img, 0, 0, cols, rows);
-  const imageData = ctx.getImageData(0,0,cols,rows);
-  const data = imageData.data;
+  const data = ctx.getImageData(0,0,cols,rows).data;
 
-  // prepare luminance array for optional dithering
-  const N = DENSITY.length;
-  const lum = new Float32Array(cols*rows);
+  let text = '';
+  let html = '';
   const colors = new Array(cols*rows);
+  const chars = new Array(cols*rows);
+  const N = DENSITY.length;
 
   for(let y=0;y<rows;y++){
     for(let x=0;x<cols;x++){
       const i = (y*cols + x)*4;
       const r = data[i], g = data[i+1], b = data[i+2];
       const l = 0.2126*r + 0.7152*g + 0.0722*b;
-      lum[y*cols + x] = l;
-      colors[y*cols + x] = `rgb(${r},${g},${b})`;
-    }
-  }
-
-  if(dither){
-    // Floyd–Steinberg error diffusion on luminance
-    for(let y=0;y<rows;y++){
-      for(let x=0;x<cols;x++){
-        const idx = y*cols + x;
-        const old = lum[idx];
-        const q = Math.round((old/255)*(N-1));
-        const newv = (q/(N-1))*255;
-        const err = old - newv;
-        lum[idx] = newv;
-        if(x+1 < cols) lum[idx+1] += err * 7/16;
-        if(x-1 >=0 && y+1<rows) lum[idx+cols-1] += err * 3/16;
-        if(y+1<rows) lum[idx+cols] += err * 5/16;
-        if(x+1<cols && y+1<rows) lum[idx+cols+1] += err * 1/16;
-      }
-    }
-  }
-
-  let text = '';
-  let html = '';
-  const chars = new Array(cols*rows);
-
-  for(let y=0;y<rows;y++){
-    for(let x=0;x<cols;x++){
+      const idx = Math.min(N-1, Math.floor((l/255)*(N-1)));
+      const ch = DENSITY[idx];
       const pos = y*cols + x;
-      const l = lum[pos];
-      const index = Math.min(N-1, Math.max(0, Math.floor((l/255)*(N-1))));
-      const ch = DENSITY[index];
       chars[pos] = ch;
+      colors[pos] = `rgb(${r},${g},${b})`;
       text += ch;
       if(mode==='color'){
         html += `<span style="color:${colors[pos]}">${escapeHtml(ch)}</span>`;
